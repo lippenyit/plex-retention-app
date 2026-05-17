@@ -1,281 +1,271 @@
-Ezt a projektet egy  **Plex Retention Manager** konténernek specifikálnám: egy önálló szolgáltatás, ami Plex API-n keresztül olvassa a könyvtárakat, szabályok alapján kijelöli a törölhető filmeket, majd biztonságos módon töröl vagy karanténba mozgat.
+# Plex Retention Manager – Specification
 
-## Plex Retention Manager – szöveges specifikáció
+This project is specified as a **Plex Retention Manager** container: a standalone service
+that reads Plex libraries via the Plex API, identifies movies eligible for deletion based
+on configurable rules, and removes them safely.
 
-A rendszer célja, hogy a Plex szerveren lévő, ideiglenes tárolásra szánt filmes könyvtárakból automatikusan eltávolítsa azokat a filmeket, amelyeket a felhasználó már megnézett, és a megnézés óta eltelt egy beállított megőrzési idő.
+## Overview
 
-A rendszer kizárólag a felhasználó által kijelölt Plex könyvtárakon fusson. Alapértelmezetten semmilyen könyvtár ne legyen aktív, tehát az admin felületen külön be kelljen kapcsolni, hogy melyik library tartozik a retention szabály alá.
+The purpose of the system is to automatically remove movies from designated Plex libraries
+once the user has watched them and a configured retention period has elapsed since viewing.
 
-A törlési logika alapja a Plex watched státusza legyen. Egy film csak akkor válhat törölhetővé, ha a Plex szerint megnézett állapotban van. A megőrzési idő kezdete ne a bekerülés dátuma legyen, hanem a tényleges megnézés dátuma, vagyis a Plex `viewedAt` / utolsó lejátszási dátum mezője. Az alapértelmezett megőrzési idő **30 nap** legyen. Ez könyvtáranként külön állítható legyen, tehát például egy “4K Temp Movies” könyvtárnál lehet 14 nap, egy “Letöltött filmek” könyvtárnál pedig 30 vagy 60 nap.
+The system must only operate on libraries explicitly selected by the administrator. No library
+should be active by default — each library must be opted in individually through the admin UI.
 
-Fontos szabály, hogy **watchlisten lévő filmet soha ne töröljön**. Ha egy film szerepel a Plex watchlisten, akkor az retention szempontból védett elemnek számítson, még akkor is, ha watched státuszú és már lejárt volna a megőrzési ideje. Ez a szabály legyen globális biztonsági szabály, amelyet csak külön, veszélyesnek jelölt haladó beállításban lehessen kikapcsolni, de az alapértelmezett működés szerint mindig aktív legyen.
+The deletion logic is based on Plex watched status. A movie may only become a deletion
+candidate if it is marked as watched in Plex. The retention period starts from the actual
+viewing date, not the date the item was added — that is, the Plex `viewedAt` / last played
+date field. The default retention period is **30 days**, configurable per library (e.g. 14 days
+for a "4K Temp Movies" library, 60 days for a "Downloaded Movies" library).
 
-A rendszer vegye figyelembe a film bekerülési dátumát is, de csak másodlagos biztonsági feltételként. Például legyen beállítható egy minimális “ne töröljön frissen bekerült filmet” időablak, alapértelmezetten 1 vagy 2 nap. Ez azért hasznos, mert hibás Plex státusz, importált watched állapot vagy migráció esetén ne töröljön azonnal frissen bekerült tartalmat.
+An important rule: **movies on the Plex watchlist must never be deleted.** If a movie appears
+on the watchlist, it is treated as protected for retention purposes, even if it is watched and
+the retention period has expired. This rule is a global safety constraint, always active by
+default; it may only be disabled via a clearly marked advanced/dangerous setting.
 
-## Admin felület
+The system should also consider the item's added date as a secondary safety condition. A
+configurable minimum age window (default: 2 days) prevents recently-added content from being
+deleted due to an incorrect Plex status, an imported watched state, or a migration.
 
-A konténer rendelkezzen webes admin felülettel. Az admin felület lokális hálózaton legyen elérhető, például `http://nas-ip:port` címen, opcionálisan reverse proxy mögött HTTPS-sel.
+## Admin UI
 
-Az admin felületen legyen egy Plex kapcsolat beállítási rész, ahol megadható:
+The container exposes a web admin interface, accessible on the local network at
+`http://nas-ip:port`, optionally behind a reverse proxy with HTTPS.
 
-```text
+The Settings page provides a Plex connection section where the following can be configured:
+
+```
 Plex server URL
 Plex token
-Kapcsolat tesztelése
-Aktuális Plex szerver neve
-Elérhető Plex könyvtárak listája
+Test connection
+Current Plex server name
+List of available Plex libraries
 ```
 
-A könyvtárak listájában minden Plex library külön sorban jelenjen meg. Látszódjon a library neve, típusa, Plex azonosítója, az elemek száma, és hogy a retention aktív-e rá. Minden könyvtárnál külön lehessen beállítani:
+The Libraries page lists every Plex library in its own row, showing the library name, type,
+Plex ID, item count, and whether retention is active. Per-library settings include:
 
-```text
-Retention engedélyezve / tiltva
-Megőrzési idő watched után, napokban
-Alapértelmezett érték: 30 nap
-Dry-run mód
-Karantén mód
-Végleges törlés engedélyezése
-Watchlist védelem engedélyezve
-Minimális kor addedAt alapján
-Futtatási gyakoriság
+```
+Retention enabled / disabled
+Retention days after watched
+  Default: 30 days
+Dry-run mode
+Watchlist protection
+Minimum age since added
+Run frequency
 ```
 
-A futtatási gyakoriság globálisan és könyvtáranként is állítható legyen. Egyszerű admin felületen elég ilyen választó:
+Run frequency is configurable per library via a simple selector:
 
-```text
-6 óránként
-12 óránként
-Naponta
-Hetente
-Egyedi cron kifejezés
+```
+Every 6 hours
+Every 12 hours
+Daily
+Weekly
+Custom cron expression
 ```
 
-Alapértelmezett futtatás: **naponta egyszer**.
+Default run frequency: **once per day.**
 
-Legyen kézi futtatás gomb is:
+Manual run buttons are also available:
 
-```text
-Scan now
+```
 Dry-run now
 Apply retention now
 ```
 
-A “Dry-run now” csak listázza, mit törölne. Az “Apply retention now” csak akkor legyen elérhető, ha az adott könyvtárnál a dry-run mód ki van kapcsolva, vagy ha az admin külön megerősíti a műveletet.
+"Dry-run now" only lists what would be deleted. "Apply retention now" is only available when
+dry-run mode is disabled for the given library, or when the admin explicitly confirms the action.
 
-## Törlési szabályok
+## Deletion Rules
 
-Egy film akkor jelölhető törölhetőnek, ha az összes alábbi feltétel teljesül:
+A movie is eligible for deletion only when all of the following conditions are met:
 
-```text
-A film olyan Plex movie libraryben van, amelyre aktív a retention.
-A film watched státuszú.
-Van ismert utolsó megnézési dátuma.
-Az utolsó megnézés óta eltelt legalább a beállított retention idő.
-A film nincs watchlisten.
-A film nem védett / pinned / excluded állapotú.
-A film fájljai engedélyezett fájlrendszer útvonal alatt vannak.
-A film nem frissen került be, ha aktív a minimális addedAt korlát.
+```
+The movie belongs to a Plex movie library with active retention.
+The movie is in watched status.
+A known last-viewed date exists.
+At least the configured retention period has elapsed since the last view.
+The movie is not on the watchlist.
+The movie does not have a protected / pinned / excluded status.
+The movie has not been added too recently (if a minimum added-age limit is active).
 ```
 
-A “watchlist védelem” különösen fontos: ha a film watchlisten van, akkor a rendszer a státuszától függetlenül hagyja békén, és a logban jelenítse meg, hogy:
+The watchlist protection is especially important: if a movie is on the watchlist, the system
+leaves it untouched regardless of its watched status, and logs:
 
-```text
+```
 Skipped: item is on watchlist
 ```
 
-Legyen manuális kivétellista is. Az admin felületen egy-egy filmre lehessen rányomni, hogy:
+A manual exclusion list is also required. From the admin UI it must be possible to mark
+individual movies as:
 
-```text
+```
 Never delete
 Ignore once
 Delete after next scan
 ```
 
-A `Never delete` állapot legyen saját belső adatbázisban tárolva, mert nem biztos, hogy ezt érdemes Plex metadata mezőbe visszaírni.
+The `Never delete` state must be stored in the internal database rather than written back
+into Plex metadata.
 
-## Biztonságos törlési modell
+## Safe Deletion Model
 
-A rendszer alapértelmezésben ne töröljön azonnal véglegesen. Az ajánlott alapértelmezett mód:
+By default the system should not delete files immediately and permanently. The recommended
+default configuration:
 
-```text
-Dry-run: bekapcsolva
-Quarantine: bekapcsolva
-Permanent delete: kikapcsolva
+```
+Dry-run:          enabled
+Permanent delete: disabled
 ```
 
-A karantén mód azt jelentse, hogy a fájlok először egy kijelölt mappába kerülnek, például:
+## Admin Dashboard
 
-```text
-/volume1/video/_plex_retention_quarantine/
+The main page shows an overview dashboard:
+
+```
+Plex connection status
+Number of active retention libraries
+Last run time
+Next run time
+Number of movies flagged in dry-run mode
+Expected storage to be freed
+Last errors
 ```
 
-A karanténban lévő fájlok külön megőrzési idővel rendelkezzenek, például alapértelmezetten 7 nap. Csak ezután törlődjenek véglegesen. Az admin felületen legyen külön oldal a karantén tartalmának megtekintésére és kézi visszaállítására.
+A separate **Candidates** view shows which movies are currently eligible for deletion:
 
-A fájlrendszer törlés csak explicit engedélyezett gyökérkönyvtárak alatt történhessen. Ez kritikus biztonsági szabály. Például ha az admin csak ezt engedélyezi:
-
-```text
-/volume1/video/4k_temp_movies
 ```
-
-akkor a rendszer semmilyen körülmények között ne törölhessen innen kívül eső fájlt, még akkor sem, ha a Plex API szerint az adott movie itemhez tartozik.
-
-## Admin dashboard
-
-A főoldalon legyen egy áttekintő dashboard:
-
-```text
-Plex kapcsolat állapota
-Aktív retention könyvtárak száma
-Legutóbbi futás ideje
-Következő futás ideje
-Dry-run módban jelölt filmek száma
-Karanténban lévő fájlok száma és mérete
-Várható felszabadítható tárhely
-Legutóbb törölt / mozgatott filmek
-Legutóbbi hibák
-```
-
-Legyen külön “Candidates” nézet, ahol a rendszer megmutatja, hogy jelenleg mely filmek lennének törölhetők. Itt látszódjon:
-
-```text
-Film címe
-Év
+Movie title
+Year
 Plex library
-Fájlútvonal
-Fájlméret
-AddedAt
-ViewedAt
-Retention lejárat dátuma
-Watchlist státusz
-Döntés: törölhető / kihagyva / védett / hibás
-Indoklás
+File path
+File size
+Added at
+Viewed at
+Retention expiry date
+Watchlist status
+Decision: candidate / skipped / protected / error
+Reason
 ```
 
-Ez azért fontos, mert nem elég, hogy “nem törlöm”; látni kell, hogy **miért nem**. Például:
+The reason field is important — it is not enough to say "not deleting"; the system must
+show *why*. Examples:
 
-```text
+```
 Skipped: not watched
 Skipped: watched only 12 days ago
 Skipped: on watchlist
-Skipped: outside allowed path
 Skipped: no viewedAt date
 Skipped: library retention disabled
 ```
 
-## Felhasználókezelés és watched state
+## User and Watched State
 
-A rendszernek kezelnie kell, hogy a Plex watched státusz felhasználófüggő lehet. Az admin felületen legyen beállítható, hogy melyik Plex user alapján döntsön.
+The system must account for the fact that Plex watched status is user-dependent. The admin UI
+should allow configuration of which Plex user's state governs deletion decisions.
 
-Lehetséges működési módok:
+Possible modes:
 
-```text
-Owner user watched state alapján
-Egy kiválasztott Plex user alapján
-Bármelyik kiválasztott user megnézte
-Minden kiválasztott user megnézte
+```
+Owner user's watched state
+A selected Plex user's watched state
+Any of the selected users has watched
+All of the selected users have watched
 ```
 
-Alapértelmezettként valószínűleg elég az owner user / token szerinti watched state. Családi használatnál viszont a “minden kiválasztott user megnézte” lenne a biztonságosabb.
+The default is the owner / token user's watched state. For family use, "all selected users
+have watched" is the safer choice.
 
-A watchlist ellenőrzésnél is tisztázni kell, hogy melyik user watchlistjét nézi. Alapértelmezésben az adott tokenhez tartozó user watchlistje legyen mérvadó. Haladó módban több user watchlistje is figyelembe vehető: ha bármelyik kiválasztott user watchlistjén szerepel a film, akkor ne törlődjön.
+For watchlist checking, the default is the watchlist of the user associated with the token.
+In advanced mode, multiple users' watchlists can be considered: if the movie appears on any
+selected user's watchlist, it must not be deleted.
 
-## Naplózás
+## Run Logging
 
-A rendszer minden futásról készítsen részletes logot. A logban szerepeljen:
+Every run produces a detailed log entry containing:
 
-```text
-Futtatás kezdete és vége
-Érintett Plex könyvtárak
-Átvizsgált filmek száma
-Törlésre jelölt filmek száma
-Kihagyott filmek száma ok szerinti bontásban
-Karanténba mozgatott fájlok
-Véglegesen törölt fájlok
-Plex scan / trash empty műveletek eredménye
-Hibák
+```
+Run start and end time
+Libraries processed
+Number of movies scanned
+Number of movies flagged for deletion
+Number of movies skipped, broken down by reason
+Files deleted
+Plex scan / empty trash operation results
+Errors
 ```
 
-Az admin felületen legyen “Run history” oldal, ahol a korábbi futások visszanézhetők.
+The admin UI includes a **Run History** page where previous runs can be reviewed.
 
-## Plex frissítés törlés után
+## Plex Refresh After Deletion
 
-Miután a rendszer fájlt mozgatott vagy törölt, opcionálisan kérjen Plex library scant. Ez könyvtáranként beállítható legyen:
+After deleting a file, the system can optionally trigger a Plex library scan. This is
+configurable per library:
 
-```text
-Ne csináljon semmit
-Library scan törlés után
+```
+Do nothing
+Library scan after deletion
 Library scan + empty trash
 ```
 
-Alapértelmezetten én ezt választanám:
+Recommended defaults:
 
-```text
-Library scan törlés után: bekapcsolva
-Empty trash automatikusan: kikapcsolva
+```
+Library scan after deletion: enabled
+Empty trash automatically:   disabled
 ```
 
-Az `empty trash` veszélyesebb, mert ha valami hálózati/mount probléma miatt ideiglenesen eltűnik egy könyvtár, akkor tömegesen törölhet metadata elemeket a Plexből. Ezt csak akkor kapcsolnám be, ha a rendszer már stabilan működik.
+The `empty trash` option is riskier: if a library directory temporarily disappears due to a
+network or mount issue, Plex could mass-delete metadata. Enable it only once the system is
+known to be stable.
 
-## Konfiguráció
+## Configuration Storage
 
-A konténer konfigurációja tárolódjon egy saját config könyvtárban:
+The container's configuration is stored in a dedicated config directory:
 
-```text
+```
 /config
 ```
 
-Ebben legyen:
+Contents:
 
-```text
+```
 settings database
 run history
 manual exclusions
-quarantine metadata
 application logs
 ```
 
-A média könyvtárakat külön mountként kapja meg a konténer, lehetőleg csak azokat, amelyeket kezelnie kell.
+## Default Settings
 
-Példa logikai volume modell:
+Recommended default profile:
 
-```text
-/config                                  - írható
-/media/4k_temp_movies                    - írható, retention alatt
-/media/downloaded_movies                 - opcionálisan írható
-/quarantine                              - írható
 ```
-
-Ne legyen olyan működés, hogy a konténer megkapja az egész `/volume1`-et írhatóként. Az túl nagy lábon lövési felület.
-
-## Alapértelmezett beállítások
-
-A javasolt default profil:
-
-```text
 Retention days after watched: 30
-Run frequency: daily
-Dry-run: enabled
-Quarantine: enabled
-Quarantine retention: 7 days
-Permanent delete: disabled
-Watchlist protection: enabled
-Minimum added age: 2 days
-Auto Plex scan: enabled
-Auto empty trash: disabled
-Allowed libraries: none selected by default
-Allowed paths: none selected by default
+Run frequency:                daily
+Dry-run:                      enabled
+Watchlist protection:         enabled
+Minimum added age:            2 days
+Auto Plex scan:               enabled
+Auto empty trash:             disabled
+Active libraries:             none selected by default
 ```
 
-## Rövid működési példa
+## Example Scenario
 
-Egy film bekerül a `4K Temp Movies` könyvtárba május 1-jén. Megnézed május 5-én. A retention 30 nap. Ha nincs watchlisten, akkor június 4. után jelölhető törlésre. Ha karantén mód aktív, akkor először csak átkerül a karanténba. Ha 7 napig nem állítod vissza, akkor törlődik véglegesen.
+A movie is added to the "4K Temp Movies" library on May 1st. You watch it on May 5th.
+With a 30-day retention period and no watchlist entry, it becomes eligible for deletion after
+June 4th.
 
-Ha viszont ugyanaz a film watchlisten van, akkor a rendszer ezt írja:
+If the same movie is on the watchlist, the system logs:
 
-```text
+```
 Skipped: item is on watchlist
 ```
 
-és nem nyúl hozzá, még akkor sem, ha már régen meg lett nézve.
+and does not touch it, even if it was watched long ago.
 
-Szerintem ez így már nem csak egy takarító script, hanem egy elég korrekt kis “Plex storage lifecycle” konténer specifikáció. Pont az a lényeg, hogy a törlés ne okosnak tűnő, de vak automatika legyen, hanem magyarázható, visszafordítható és könyvtáranként szabályozható folyamat.
+The goal is that deletion is not a blind, seemingly-smart automation, but an explainable,
+per-library-controllable process with a clear audit trail.
