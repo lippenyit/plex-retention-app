@@ -80,8 +80,8 @@ docker save plex-retention-app | gzip > plex-retention.tar.gz
 ## Plex Setup Requirements
 
 1. **Allow media deletion**: Plex Settings → Troubleshooting → Allow media deletion ✓
-2. **Plex Token**: Settings → Account → find `X-Plex-Token` in a browser request,
-   or use a tool like [plex.tv/claim](https://plex.tv/claim)
+2. **Plex Token**: click any movie → three dots menu → Get Info → View XML →
+   the `X-Plex-Token` value appears as the last parameter in the browser URL bar
 
 ## Running Tests
 
