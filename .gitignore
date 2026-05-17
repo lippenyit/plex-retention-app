@@ -1,0 +1,56 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+.Python
+*.egg
+*.egg-info/
+dist/
+build/
+.eggs/
+*.so
+.venv/
+venv/
+env/
+.env
+
+# SQLite
+*.db
+*.sqlite3
+
+# Alembic
+backend/app/db/migrations/versions/*.pyc
+
+# Logs
+*.log
+logs/
+
+# Frontend
+node_modules/
+frontend/dist/
+frontend/.vite/
+
+# Docker
+.docker/
+
+# IDE / editor
+.idea/
+.vscode/
+*.swp
+*.swo
+.DS_Store
+
+# Claude Code
+.claude/
+
+# Test cache
+.pytest_cache/
+
+# TypeScript incremental build info
+*.tsbuildinfo
+
+# Secrets — never commit
+.env
+.env.local
+.env.production
